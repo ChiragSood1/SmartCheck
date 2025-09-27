@@ -1,0 +1,76 @@
+import * as faceapi from 'face-api.js';
+import { db } from '@/integrations/firebase/client';
+import { doc, setDoc } from 'firebase/firestore';
+
+let modelsLoaded = false;
+
+export async function loadFaceModels() {
+  if (modelsLoaded) return;
+  
+  // Try multiple model sources
+  const modelSources = [
+    '/models',
+    'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights',
+    'https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights'
+  ];
+  
+  let loaded = false;
+  
+  for (const MODEL_URL of modelSources) {
+    try {
+      console.log(`Trying to load models from: ${MODEL_URL}`);
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+      ]);
+      console.log(`Successfully loaded models from: ${MODEL_URL}`);
+      loaded = true;
+      break;
+    } catch (error) {
+      console.warn(`Failed to load models from ${MODEL_URL}:`, error);
+      continue;
+    }
+  }
+  
+  if (!loaded) {
+    throw new Error('Failed to load face models from any source');
+  }
+  
+  modelsLoaded = true;
+}
+
+export async function captureFaceEmbedding(videoEl: HTMLVideoElement): Promise<number[] | null> {
+  await loadFaceModels();
+  const detection = await faceapi
+    .detectSingleFace(videoEl, new faceapi.TinyFaceDetectorOptions())
+    .withFaceLandmarks()
+    .withFaceDescriptor();
+  if (!detection) return null;
+  return Array.from(detection.descriptor);
+}
+
+export async function enrollFace(uid: string, embedding: number[]) {
+  await setDoc(doc(db, 'profiles', uid), {
+    faceEmbedding: embedding,
+    faceUpdatedAt: Date.now(),
+  }, { merge: true });
+}
+
+export function cosineSimilarity(a: number[], b: number[]) {
+  const dot = a.reduce((s, v, i) => s + v * b[i], 0);
+  const normA = Math.sqrt(a.reduce((s, v) => s + v * v, 0));
+  const normB = Math.sqrt(b.reduce((s, v) => s + v * v, 0));
+  return dot / (normA * normB);
+}
+
+export async function captureImageUrlEmbedding(imageUrl: string): Promise<number[] | null> {
+  await loadFaceModels();
+  const img = await faceapi.fetchImage(imageUrl);
+  const detection = await faceapi
+    .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions())
+    .withFaceLandmarks()
+    .withFaceDescriptor();
+  if (!detection) return null;
+  return Array.from(detection.descriptor);
+}
