@@ -14,11 +14,36 @@ dist-ssr/
 .esbuild/
 .cache/
 
-# Environment files
+# Environment files and secrets
 .env
 .env.*
 !.env.example
+.envrc
+.direnv/
+
+# Secret directories
 .secrets/
+secrets/
+
+# Credentials and private keys (common patterns)
+*.secret
+*.secrets
+*.key
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+
+# Service account and general credentials JSON
+*serviceAccount*.json
+*-credentials.json
+credentials.json
+google-application-credentials.json
+
+# Package manager configs that may contain tokens
+.npmrc
+.yarnrc.yml
 
 # OS / editors
 .DS_Store
