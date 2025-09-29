@@ -1,73 +1,88 @@
-# Welcome to your Lovable project
+# SmartCheck — Smart Attendance
 
-## Project info
+SmartCheck is a modern web app for smart student attendance and academic insights. It supports QR/GPS check-in, face recognition, and an AI assistant that helps students track attendance, assignments, and schedules.
 
-**URL**: https://lovable.dev/projects/66a96541-b806-498f-945e-43529b280179
+## Features
+- QR, GPS and face verification workflow for attendance
+- Real-time dashboard with attendance stats and recent activity
+- Assignments, timetable, and AI assistant (rule-based with optional cloud fallback)
+- Responsive UI built with Tailwind CSS and shadcn/ui
+- Production-ready Vite + React + TypeScript setup
 
-## How can I edit this code?
+## Tech Stack
+- React 18, TypeScript
+- Vite 5
+- Tailwind CSS, shadcn/ui, Radix primitives
+- Firebase (Auth, Firestore, Cloud Functions – optional)
 
-There are several ways of editing your application.
+## Getting Started
 
-**Use Lovable**
+Prerequisites: Node.js 18+ and npm.
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/66a96541-b806-498f-945e-43529b280179) and start prompting.
+```bash
+# 1) Clone
+git clone <YOUR_REPO_URL>
+cd FinalApp
 
-Changes made via Lovable will be committed automatically to this repo.
+# 2) Install
+npm install
 
-**Use your preferred IDE**
+# 3) Configure environment
+cp .env.example .env
+# Fill in your Firebase project values (or keep VITE_USE_MOCK=true for local demo data)
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
+# 4) Run
 npm run dev
+
+# 5) Build / Preview
+npm run build
+npm run preview
 ```
 
-**Edit a file directly in GitHub**
+## Environment Variables
+Copy `.env.example` to `.env` and fill in values:
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+```
+VITE_FIREBASE_API_KEY=YOUR_KEY
+VITE_FIREBASE_AUTH_DOMAIN=YOUR_DOMAIN
+VITE_FIREBASE_DATABASE_URL=YOUR_DB_URL
+VITE_FIREBASE_PROJECT_ID=YOUR_PROJECT
+VITE_FIREBASE_STORAGE_BUCKET=YOUR_BUCKET
+VITE_FIREBASE_MESSAGING_SENDER_ID=YOUR_SENDER
+VITE_FIREBASE_APP_ID=YOUR_APP_ID
+VITE_FIREBASE_MEASUREMENT_ID=YOUR_MEASUREMENT
+# Optional region for Cloud Functions
+VITE_FIREBASE_FUNCTIONS_REGION=YOUR_REGION
 
-**Use GitHub Codespaces**
+# Local mock data toggle (true/false)
+VITE_USE_MOCK=true
+```
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+## Project Structure
+```
+src/
+  components/      # Reusable UI components
+  pages/           # Application pages/views
+  services/        # Data access (Firebase, APIs, mocks)
+  hooks/           # Reusable hooks
+  integrations/    # Firebase client initialization
+  lib/             # Face/GPS helpers
+public/            # Static files
+```
 
-## What technologies are used for this project?
+## Usage
+- Sign up or sign in on the landing page (SmartCheck).
+- Student dashboard shows quick stats, attendance records, assignments, timetable and AI assistant.
+- Verify attendance: Face → GPS → QR.
 
-This project is built with:
+## Deployment
+The project uses standard Vite scripts and environment variables compatible with platforms like Vercel/Netlify/Render.
+- Ensure your `.env` is configured in the platform settings.
+- Build command: `npm run build`
+- Output directory: `dist`
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+## Contributing (optional)
+Pull requests are welcome. Please open an issue first to discuss what you’d like to change.
 
-## How can I deploy this project?
-
-Simply open [Lovable](https://lovable.dev/projects/66a96541-b806-498f-945e-43529b280179) and click on Share -> Publish.
-
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/tips-tricks/custom-domain#step-by-step-guide)
+## License (optional)
+MIT

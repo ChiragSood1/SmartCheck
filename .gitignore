@@ -7,16 +7,36 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
+# Dependencies / build output
+node_modules/
+dist/
+dist-ssr/
+.esbuild/
+.cache/
 
-# Editor directories and files
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
 .vscode/*
 !.vscode/extensions.json
-.idea
-.DS_Store
+.idea/
+
+# Project artifacts
+*.tmp
+*.temp
+*.bak
+coverage/
+
+# Platform folders (kept locally, not required for web deploy)
+android/
+functions/lib/
+functions/node_modules/
+
+# Misc
 *.suo
 *.ntvs*
 *.njsproj

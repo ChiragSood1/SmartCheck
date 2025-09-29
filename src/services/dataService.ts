@@ -11,9 +11,18 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 
+// Mock support
+const USE_MOCK = (import.meta as any).env?.VITE_USE_MOCK === 'true';
+
 // Student data service functions
 export const getStudentAttendance = async (studentId: string) => {
   try {
+    if (USE_MOCK) {
+      const { MOCK_ATTENDANCE, delay } = await import('@/mocks/data');
+      // Always bind mock data to the currently signed-in user so the dashboard populates
+      const sid = studentId || 'mock-student-uid';
+      return delay(MOCK_ATTENDANCE.map(r => ({ ...r, student_id: sid })));
+    }
     const q = query(
       collection(db, 'attendance'),
       where('student_id', '==', studentId),
@@ -29,6 +38,11 @@ export const getStudentAttendance = async (studentId: string) => {
 
 export const getStudentAssignments = async (studentId: string) => {
   try {
+    if (USE_MOCK) {
+      const { MOCK_ASSIGNMENTS, delay } = await import('@/mocks/data');
+      const sid = studentId || 'mock-student-uid';
+      return delay(MOCK_ASSIGNMENTS.map(r => ({ ...r, student_id: sid })));
+    }
     const q = query(
       collection(db, 'assignments'),
       where('student_id', '==', studentId),
@@ -44,6 +58,11 @@ export const getStudentAssignments = async (studentId: string) => {
 
 export const getStudentTimetable = async (studentId: string) => {
   try {
+    if (USE_MOCK) {
+      const { MOCK_TIMETABLE, delay } = await import('@/mocks/data');
+      const sid = studentId || 'mock-student-uid';
+      return delay(MOCK_TIMETABLE.map(r => ({ ...r, student_id: sid })));
+    }
     const q = query(
       collection(db, 'timetable'),
       where('student_id', '==', studentId),
@@ -59,6 +78,11 @@ export const getStudentTimetable = async (studentId: string) => {
 
 export const getStudentProfile = async (studentId: string) => {
   try {
+    if (USE_MOCK) {
+      const { MOCK_STUDENT_PROFILE, delay, MOCK_STUDENT_ID } = await import('@/mocks/data');
+      // If a specific id is provided and it doesn't match our mock id, still return mock for convenience in dev
+      return delay({ ...(MOCK_STUDENT_PROFILE as any), id: studentId || MOCK_STUDENT_ID });
+    }
     const ref = doc(db, 'students', studentId);
     const snap = await getDoc(ref);
     return snap.exists() ? ({ id: snap.id, ...snap.data() } as any) : null;

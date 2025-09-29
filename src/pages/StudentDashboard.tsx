@@ -247,17 +247,17 @@ export const StudentDashboard = ({ onLogout }: StudentDashboardProps) => {
 
               {/* AI Assistant */}
               <div>
-                <StudentChatbot studentId={user?.id || ""} />
+                <StudentChatbot studentId={user?.uid || ""} />
               </div>
             </div>
           </TabsContent>
 
           <TabsContent value="attendance">
-            <AttendanceView studentId={user?.id || ""} />
+            <AttendanceView studentId={user?.uid || ""} />
           </TabsContent>
 
           <TabsContent value="assignments">
-            <AssignmentView studentId={user?.id || ""} />
+            <AssignmentView studentId={user?.uid || ""} />
           </TabsContent>
 
           <TabsContent value="timetable">

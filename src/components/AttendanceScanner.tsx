@@ -8,9 +8,10 @@ import { getCurrentLocation } from '@/lib/geo/geo';
 interface Props {
   embedding?: number[];
   location?: { lat: number; lng: number; accuracy: number };
+  onSuccess?: () => void;
 }
 
-export function AttendanceScanner({ embedding, location }: Props) {
+export function AttendanceScanner({ embedding, location, onSuccess }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [scanning, setScanning] = useState(false);
   const [message, setMessage] = useState('');
@@ -51,7 +52,12 @@ export function AttendanceScanner({ embedding, location }: Props) {
             const verify = httpsCallable(functions, 'verifyAttendance');
             const resp: any = await verify({ token, embedding: emb, location: loc });
 
-            setMessage(resp.data?.success ? `Attendance marked! Similarity: ${resp.data.similarity.toFixed(3)}` : 'Verification failed');
+            if (resp.data?.success) {
+              setMessage(`Attendance marked! Similarity: ${resp.data.similarity.toFixed(3)}`);
+              if (onSuccess) onSuccess();
+            } else {
+              setMessage('Verification failed');
+            }
           } catch (e: any) {
             setMessage(e.message || 'Verification error');
           }

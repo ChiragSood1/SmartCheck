@@ -1,0 +1,1 @@
+Utility helpers that are not tied to React components can live here. For example: formatters, validators, and pure functions.

@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect } from "react";
+import type React from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
-import { Send, Bot, User, Clock } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Send, Bot, User, Clock, Sparkles } from "lucide-react";
 import { getStudentAttendance, getStudentAssignments, getStudentTimetable, queryAI } from "@/services/dataService";
 
 interface Message {
@@ -21,27 +23,38 @@ interface StudentChatbotProps {
 }
 
 export const StudentChatbot = ({ studentId, className = "" }: StudentChatbotProps) => {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: '1',
-      text: "Hi! I'm your AI study assistant. You can ask me about your attendance, marks, assignments, or get study advice!",
-      sender: 'bot',
-      timestamp: new Date(),
-    }
-  ]);
+  const STORAGE_KEY = "studentChatbot:messages";
+  const initialGreeting: Message = {
+    id: '1',
+    text: "Hey there! I’m your study buddy. Ask me about attendance, marks, assignments, exam prep, or time management — I’m here to help and cheer you on!",
+    sender: 'bot',
+    timestamp: new Date(),
+  };
+
+  const [messages, setMessages] = useState<Message[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Message[];
+        // Re-hydrate timestamps
+        return parsed.map(m => ({ ...m, timestamp: new Date(m.timestamp) }));
+      }
+    } catch {}
+    return [initialGreeting];
+  });
   const [inputValue, setInputValue] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
-  const quickSuggestions = [
+  const [quickSuggestions, setQuickSuggestions] = useState<string[]>([
     "My attendance",
-    "My marks", 
-    "Free period advice",
+    "My marks",
+    "Make a study plan",
     "Pending assignments",
-    "Study tips"
-  ];
+    "Stress tips"
+  ]);
 
-  // Scroll to bottom when new messages are added
+  // Scroll to bottom when new messages are added and persist to storage
   useEffect(() => {
     if (scrollAreaRef.current) {
       const scrollContainer = scrollAreaRef.current.querySelector('[data-radix-scroll-area-viewport]');
@@ -49,82 +62,109 @@ export const StudentChatbot = ({ studentId, className = "" }: StudentChatbotProp
         scrollContainer.scrollTop = scrollContainer.scrollHeight;
       }
     }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+    } catch {}
   }, [messages]);
 
   const handleRuleBasedQuery = async (query: string): Promise<string | null> => {
-    const lowerQuery = query.toLowerCase();
-    
-    // Attendance queries
-    if (lowerQuery.includes('attendance')) {
+    const lower = query.toLowerCase();
+
+    // Attendance overview
+    if (lower.includes('attendance')) {
       const attendanceRecords = await getStudentAttendance(studentId);
       const total = attendanceRecords.length;
       const present = attendanceRecords.filter(r => r.status === 'Present').length;
       const percentage = total > 0 ? Math.round((present / total) * 100) : 0;
-      
-      return `Your overall attendance is ${percentage}%. You have attended ${present} out of ${total} classes. ${
-        percentage >= 85 ? 'Great job maintaining excellent attendance! 🎉' :
-        percentage >= 75 ? 'Your attendance is good, but try to improve it.' :
-        'Your attendance is below average. Please attend classes regularly.'
-      }`;
+
+      return [
+        `Your overall attendance is ${percentage}%. You’ve attended ${present} of ${total} classes. ${
+          percentage >= 85 ? 'Amazing consistency — keep it up! 🎉' :
+          percentage >= 75 ? 'You’re doing fine; a little push can take you above 85%!' :
+          'Let’s boost this together — small steps will compound fast.'
+        }`,
+        '',
+        'Quick tips to improve:',
+        '• Set a regular sleep schedule and prep the night before',
+        '• Remind a friend/classmate to nudge you — accountability works',
+        '• If you miss a class, skim the notes same day to stay in the loop'
+      ].join('\n');
     }
 
-    // Assignment queries
-    if (lowerQuery.includes('assignment') || lowerQuery.includes('pending')) {
+    // Assignments
+    if (lower.includes('assignment') || lower.includes('pending')) {
       const assignments = await getStudentAssignments(studentId);
       const pending = assignments.filter(a => a.status === 'Pending');
       const submitted = assignments.filter(a => a.status === 'Submitted');
-      
+
       if (pending.length === 0) {
-        return "Great! You have no pending assignments. Keep up the good work! ✨";
+        return "Lovely — no pending assignments right now. Want me to help plan revision for the next quiz? ✨";
       }
-      
-      let response = `You have ${pending.length} pending assignments`;
-      if (submitted.length > 0) {
-        response += ` and ${submitted.length} submitted assignments awaiting grades`;
-      }
-      response += ". Here are the most urgent ones:\n\n";
-      
-      pending.slice(0, 3).forEach(assignment => {
-        response += `• ${assignment.title} (Due: ${new Date(assignment.due_date).toLocaleDateString()})\n`;
+
+      let response = `You have ${pending.length} pending assignment(s)`;
+      if (submitted.length > 0) response += ` and ${submitted.length} submitted awaiting grades`;
+      response += `. Here are the top ones to tackle next:\n\n`;
+      pending.slice(0, 3).forEach(a => {
+        response += `• ${a.title} (Due: ${new Date(a.due_date).toLocaleDateString()})\n`;
       });
-      
+      response += "\nTip: Block 45–60 mins/day for deep work; start with the nearest deadline.";
       return response;
     }
 
-    // Marks/grades queries
-    if (lowerQuery.includes('mark') || lowerQuery.includes('grade') || lowerQuery.includes('score')) {
+    // Marks
+    if (lower.includes('mark') || lower.includes('grade') || lower.includes('score')) {
       const assignments = await getStudentAssignments(studentId);
-      const graded = assignments.filter(a => a.marks_obtained !== null && a.marks_obtained !== undefined);
-      
-      if (graded.length === 0) {
-        return "No grades are available yet. Check back after your assignments are evaluated.";
-      }
-      
+      const graded = assignments.filter(a => a.marks_obtained != null && a.marks_obtained !== undefined);
+      if (graded.length === 0) return "No grades available yet — want me to track upcoming due dates instead?";
+
       let response = "Here are your recent grades:\n\n";
-      graded.slice(0, 5).forEach(assignment => {
-        response += `• ${assignment.title}: ${assignment.marks_obtained}/${assignment.max_marks}\n`;
+      graded.slice(0, 5).forEach(a => {
+        response += `• ${a.title}: ${a.marks_obtained}/${a.max_marks}\n`;
       });
-      
-      const average = graded.reduce((sum, a) => sum + (a.marks_obtained! / a.max_marks * 100), 0) / graded.length;
-      response += `\nYour average score is ${average.toFixed(1)}%`;
-      
+      const avg = graded.reduce((sum, a) => sum + (a.marks_obtained! / a.max_marks * 100), 0) / graded.length;
+      response += `\nYour average so far is ${avg.toFixed(1)}%. Great progress — we can push this even higher with a steady routine!`;
       return response;
     }
 
-    // Timetable queries
-    if (lowerQuery.includes('timetable') || lowerQuery.includes('schedule') || lowerQuery.includes('class')) {
+    // Timetable overview
+    if (lower.includes('timetable') || lower.includes('schedule') || lower.includes('class')) {
       const timetable = await getStudentTimetable(studentId);
-      
-      if (timetable.length === 0) {
-        return "No timetable data available. Please contact your administrator.";
-      }
-      
-      let response = "Your schedule:\n\n";
+      if (timetable.length === 0) return "I don’t see timetable data yet. Want me to create a sample weekly plan?";
+
+      let response = "Your next few classes:\n\n";
       timetable.slice(0, 5).forEach(cls => {
-        response += `• ${cls.start_time} - ${cls.end_time}: ${cls.subject_name} (${cls.room_no})\n`;
+        response += `• ${cls.day} ${cls.start_time}–${cls.end_time}: ${cls.subject_name} (${cls.room_no})\n`;
       });
-      
+      response += "\nWould you like a quick revision checklist for tomorrow’s classes?";
       return response;
+    }
+
+    // Study plan / time management
+    if (lower.includes('study plan') || lower.includes('study timetable') || lower.includes('plan my study')) {
+      // Ask clarifying questions if no subject/timeframe
+      return "I’d love to build a study plan for you! Tell me: which subject(s), how many days, and how many hours per day can you commit?";
+    }
+
+    if (lower.includes('time') || lower.includes('manage') || lower.includes('productivity')) {
+      return [
+        "Practical time management game plan:",
+        "1) Use Pomodoro: 25 min focus + 5 min break (4 cycles, then 20 min break)",
+        "2) Prioritize with the Eisenhower matrix (Urgent/Important first)",
+        "3) Plan tomorrow tonight — list 3 key tasks",
+        "4) Study in distraction-free blocks (phone away, websites blocked)",
+        "Want me to turn this into a schedule for your week?"
+      ].join('\n');
+    }
+
+    // Stress / motivation
+    if (lower.includes('stress') || lower.includes('anxiety') || lower.includes('overwhelmed') || lower.includes('motivation')) {
+      return [
+        "I hear you — stress is normal, and you’re not alone. Here’s a reset you can try today:",
+        "• 4-7-8 breathing for 2 minutes (inhale 4, hold 7, exhale 8)",
+        "• Write down 3 wins from this week, no matter how small",
+        "• Do a 20-minute easy task to regain momentum",
+        "You’ve got this. Want me to plan a gentle study session for the next hour to get you moving again?"
+      ].join('\n');
     }
 
     return null; // No rule matched
@@ -138,14 +178,26 @@ export const StudentChatbot = ({ studentId, className = "" }: StudentChatbotProp
       const present = attendanceRecords.filter(r => r.status === 'Present').length;
       const attendance = total > 0 ? Math.round((present / total) * 100) : 0;
       const pendingCount = assignments.filter(a => a.status === 'Pending').length;
-      
-      const context = `Student: Chirag Sood, Attendance: ${attendance}%, Pending assignments: ${pendingCount}`;
-      
+
+      // Include recent conversation for better continuity (last 6 messages)
+      const history = messages.slice(-6).map(m => `${m.sender}: ${m.text}`).join('\n');
+      const context = `Student: Chirag Sood, Attendance: ${attendance}%, Pending assignments: ${pendingCount}. History:\n${history}`;
+
       return await queryAI(query, context);
     } catch (error) {
       console.error('OpenAI API error:', error);
-      return "I'm having trouble connecting to my AI brain right now. Please try again later! 🤖";
+      return "I’m having trouble reaching the AI service right now. Want me to help with a rule-based plan instead? 🤖";
     }
+  };
+
+  const suggestFollowUps = (text: string): string[] => {
+    const t = text.toLowerCase();
+    if (t.includes('attendance')) return ["Create attendance improvement plan", "Set reminders", "See timetable tomorrow"];
+    if (t.includes('assignment')) return ["Plan 45-min deep work block", "List top 3 tasks", "Show due next"];
+    if (t.includes('grade') || t.includes('average')) return ["Plan revision week", "Weak topic checklist", "Practice schedule"];
+    if (t.includes('time') || t.includes('schedule')) return ["Build week timetable", "Pomodoro timer tips", "Block distractions suggestions"];
+    if (t.includes('stress') || t.includes('motivation')) return ["Breathing routine", "1-hour gentle study plan", "Healthy habits"];
+    return ["My attendance", "Pending assignments", "Make a study plan"]; 
   };
 
   const handleSendMessage = async (text: string) => {
@@ -165,28 +217,34 @@ export const StudentChatbot = ({ studentId, className = "" }: StudentChatbotProp
     try {
       // Try rule-based response first
       let botResponse = await handleRuleBasedQuery(text);
-      
+
       // If no rule matched, use OpenAI
       if (!botResponse) {
         botResponse = await callOpenAI(text);
       }
 
+      // Add a proactive follow-up prompt at the end
+      const followLine = "\n\nWould you like me to: • make a quick plan • set a reminder • check your next class?";
+      const finalResponse = botResponse.endsWith("?") ? botResponse : botResponse + followLine;
+
       const botMessage: Message = {
         id: (Date.now() + 1).toString(),
-        text: botResponse,
+        text: finalResponse,
         sender: 'bot',
         timestamp: new Date(),
       };
 
       setMessages(prev => [...prev, botMessage]);
+      setQuickSuggestions(suggestFollowUps(finalResponse));
     } catch (error) {
       const errorMessage: Message = {
         id: (Date.now() + 1).toString(),
-        text: "Sorry, I didn't understand that. Please try rephrasing your question or use one of the quick suggestions below!",
+        text: "Sorry, I stumbled there. Try asking about attendance, assignments, or type ‘study plan’ — I’m here for you!",
         sender: 'bot',
         timestamp: new Date(),
       };
       setMessages(prev => [...prev, errorMessage]);
+      setQuickSuggestions(["My attendance", "Pending assignments", "Study tips"]);
     } finally {
       setIsLoading(false);
     }
@@ -196,7 +254,7 @@ export const StudentChatbot = ({ studentId, className = "" }: StudentChatbotProp
     handleSendMessage(suggestion);
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSendMessage(inputValue);
@@ -204,73 +262,79 @@ export const StudentChatbot = ({ studentId, className = "" }: StudentChatbotProp
   };
 
   return (
-    <Card className={`flex flex-col h-[600px] ${className}`}>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2">
-          <Bot className="w-5 h-5 text-primary" />
-          AI Study Assistant
+    <Card className={`flex flex-col h-[520px] md:h-[620px] overflow-hidden ${className}`}>
+      <CardHeader className="pb-3 border-b bg-gradient-to-r from-primary/10 to-accent/10">
+        <CardTitle className="flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <Bot className="w-5 h-5 text-primary" />
+            AI Study Assistant
+            <Sparkles className="w-4 h-4 text-accent" />
+          </span>
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="status-dot status-present" />
+            Online
+            <Button variant="outline" size="sm" className="ml-2" onClick={() => setMessages([initialGreeting])}>
+              Clear chat
+            </Button>
+          </span>
         </CardTitle>
       </CardHeader>
 
-      <CardContent className="flex-1 flex flex-col p-0">
+      <CardContent className="flex-1 flex flex-col p-0 min-h-0">
         {/* Messages */}
-        <ScrollArea ref={scrollAreaRef} className="flex-1 px-4">
-          <div className="space-y-4">
+        <ScrollArea ref={scrollAreaRef} className="flex-1 px-4 min-h-0">
+          <div className="space-y-4 py-3">
             {messages.map((message) => (
               <div
                 key={message.id}
-                className={`flex gap-3 ${
-                  message.sender === 'user' ? 'justify-end' : 'justify-start'
-                }`}
+                className={`flex items-start gap-3 ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
               >
+                {message.sender === 'bot' && (
+                  <Avatar className="h-8 w-8">
+                    <AvatarFallback className="bg-muted text-muted-foreground">
+                      <Bot className="h-4 w-4" />
+                    </AvatarFallback>
+                  </Avatar>
+                )}
+
                 <div
-                  className={`flex gap-2 max-w-[80%] ${
-                    message.sender === 'user' ? 'flex-row-reverse' : 'flex-row'
+                  className={`max-w-[80%] rounded-2xl px-4 py-3 shadow-sm transition-all ${
+                    message.sender === 'user'
+                      ? 'bg-gradient-to-br from-primary to-primary/80 text-primary-foreground'
+                      : 'bg-card border'
                   }`}
                 >
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
-                    message.sender === 'user' 
-                      ? 'bg-primary text-primary-foreground' 
-                      : 'bg-muted text-muted-foreground'
-                  }`}>
-                    {message.sender === 'user' ? (
-                      <User className="w-4 h-4" />
-                    ) : (
-                      <Bot className="w-4 h-4" />
-                    )}
-                  </div>
-                  <div className={`rounded-lg p-3 ${
-                    message.sender === 'user'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-muted text-muted-foreground'
-                  }`}>
-                    <p className="text-sm whitespace-pre-line">{message.text}</p>
-                    <div className="flex items-center gap-1 mt-1 opacity-70">
-                      <Clock className="w-3 h-3" />
-                      <span className="text-xs">
-                        {message.timestamp.toLocaleTimeString([], { 
-                          hour: '2-digit', 
-                          minute: '2-digit' 
-                        })}
-                      </span>
-                    </div>
+                  <p className="text-sm whitespace-pre-line leading-relaxed">{message.text}</p>
+                  <div className={`mt-1 flex items-center gap-1 opacity-70 text-xs ${message.sender === 'user' ? 'text-primary-foreground' : 'text-muted-foreground'}`}>
+                    <Clock className="w-3 h-3" />
+                    <span>
+                      {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
                   </div>
                 </div>
+
+                {message.sender === 'user' && (
+                  <Avatar className="h-8 w-8">
+                    <AvatarFallback className="bg-primary text-primary-foreground">
+                      <User className="h-4 w-4" />
+                    </AvatarFallback>
+                  </Avatar>
+                )}
               </div>
             ))}
-            
+
             {isLoading && (
-              <div className="flex gap-3 justify-start">
-                <div className="flex gap-2">
-                  <div className="w-8 h-8 rounded-full bg-muted text-muted-foreground flex items-center justify-center flex-shrink-0">
-                    <Bot className="w-4 h-4" />
-                  </div>
-                  <div className="bg-muted rounded-lg p-3">
-                    <div className="flex gap-1">
-                      <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" />
-                      <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: '0.1s' }} />
-                      <div className="w-2 h-2 bg-muted-foreground rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
-                    </div>
+              <div className="flex items-start gap-3 justify-start">
+                <Avatar className="h-8 w-8">
+                  <AvatarFallback className="bg-muted text-muted-foreground">
+                    <Bot className="h-4 w-4" />
+                  </AvatarFallback>
+                </Avatar>
+                <div className="border bg-card rounded-2xl px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 bg-muted-foreground/80 rounded-full animate-bounce" />
+                    <div className="w-2 h-2 bg-muted-foreground/80 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }} />
+                    <div className="w-2 h-2 bg-muted-foreground/80 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
                   </div>
                 </div>
               </div>
@@ -279,13 +343,13 @@ export const StudentChatbot = ({ studentId, className = "" }: StudentChatbotProp
         </ScrollArea>
 
         {/* Quick Suggestions */}
-        <div className="px-4 py-3 border-t border-border">
+        <div className="px-4 py-3 border-t border-border bg-card/50">
           <div className="flex flex-wrap gap-2 mb-3">
             {quickSuggestions.map((suggestion) => (
               <Badge
                 key={suggestion}
                 variant="secondary"
-                className="cursor-pointer hover:bg-accent"
+                className="cursor-pointer hover:bg-accent hover:text-accent-foreground rounded-full px-3 py-1"
                 onClick={() => handleSuggestionClick(suggestion)}
               >
                 {suggestion}
@@ -294,16 +358,16 @@ export const StudentChatbot = ({ studentId, className = "" }: StudentChatbotProp
           </div>
 
           {/* Input */}
-          <div className="flex gap-2">
-            <Input
+          <div className="flex gap-2 items-end">
+            <Textarea
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
-              onKeyPress={handleKeyPress}
-              placeholder="Ask me about your attendance, marks, or study advice..."
+              onKeyDown={handleKeyDown}
+              placeholder="Ask about attendance, marks, timetable, or study advice..."
               disabled={isLoading}
-              className="flex-1"
+              className="flex-1 resize-none min-h-[44px] max-h-[120px]"
             />
-            <Button 
+            <Button
               onClick={() => handleSendMessage(inputValue)}
               disabled={isLoading || !inputValue.trim()}
               size="sm"

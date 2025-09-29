@@ -137,8 +137,9 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess }) => {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-background to-muted">
       <Card className="w-full max-w-md mx-4">
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">ERP Portal</CardTitle>
+          <CardTitle className="text-2xl">SmartCheck</CardTitle>
           <CardDescription>Sign in to access your dashboard</CardDescription>
+          {/* Tip: enable mock data by setting VITE_USE_MOCK=true in your .env for local demo */}
         </CardHeader>
         <CardContent>
           <Tabs defaultValue="signin" className="w-full">
@@ -235,36 +236,6 @@ export const Auth: React.FC<AuthProps> = ({ onAuthSuccess }) => {
               {roleError && <p className="text-sm text-destructive">{roleError}</p>}
             </div>
 
-            {/* Quick Login Demo Buttons */}
-            <div className="space-y-2">
-              <Label className="text-sm font-medium text-muted-foreground">Quick Demo Login</Label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => quickLogin('chirag.student@mru.edu.in', 'password123', 'student')}
-                  disabled={loading}
-                >
-                  Demo Student
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => quickLogin('esha.teacher@mru.edu.in', 'password123', 'teacher')}
-                  disabled={loading}
-                >
-                  Demo Teacher
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => quickLogin('admin@mru.edu.in', 'password123', 'admin')}
-                  disabled={loading}
-                >
-                  Demo Admin
-                </Button>
-              </div>
-            </div>
           </div>
         </CardContent>
       </Card>

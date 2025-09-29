@@ -1,0 +1,1 @@
+This directory contains static assets such as images, icons, and additional CSS files (if any).
