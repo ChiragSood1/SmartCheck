@@ -125,10 +125,8 @@ export const chatAssistant = functions.https.onCall(async (data, context) => {
   }
 
   try {
-    // Try multiple environment variable formats
-    const openaiApiKey = process.env.OPENAI_API_KEY || 
-                        process.env.OPENAI_KEY || 
-                        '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';
+    // Try multiple environment variable formats (no hardcoded defaults)
+    const openaiApiKey = process.env.OPENAI_API_KEY || process.env.OPENAI_KEY;
     
     if (!openaiApiKey) {
       console.error('OpenAI API key not found in environment variables');
