@@ -11,9 +11,72 @@ async function getUserRole(uid: string): Promise<string | null> {
   return (snap.exists ? (snap.data()?.role as string | undefined) ?? null : null);
 }
 
+// Helper: normalize possible URL field variants
+function extractPhotoUrl(data: admin.firestore.DocumentData | undefined): string | null {
+  if (!data) return null;
+  const preferred = ['photoUrl', 'photourl', 'photo_url', 'url', 'imageUrl', 'imageurl', 'supabaseUrl', 'supabaseurl'];
+  for (const k of preferred) {
+    const v = data[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  for (const [k, v] of Object.entries(data)) {
+    if (typeof v !== 'string') continue;
+    const lc = k.toLowerCase();
+    if (['photourl','photo_url','photo','url','imageurl','image_url','image','supabaseurl','supabase_url'].includes(lc)) {
+      const s = v.trim();
+      if (s) return s;
+    }
+  }
+  return null;
+}
+
+// Callable: getStudentPhotoUrl (uses admin privileges to bypass client-side rule issues)
+export const getStudentPhotoUrl = functions.https.onCall(async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in');
+  const studentId = (data?.studentId as string | undefined) || context.auth.uid;
+  const studentName = (data?.studentName as string | undefined) || null;
+
+  const collections = ['student-photos', 'students', 'student photos', 'studetn photos', 'student_photos'];
+
+  for (const col of collections) {
+    // 1) ID match
+    const byId = await db.collection(col).doc(studentId).get();
+    if (byId.exists) {
+      const url = extractPhotoUrl(byId.data());
+      if (url) return { url, collection: col, path: `${col}/${byId.id}`, via: 'id' };
+    }
+
+    // 2) uid/studentId/userId/id field match
+    const idFields = ['uid', 'studentId', 'userId', 'id'];
+    for (const f of idFields) {
+      const qs = await db.collection(col).where(f, '==', studentId).limit(1).get();
+      if (!qs.empty) {
+        const docSnap = qs.docs[0];
+        const url = extractPhotoUrl(docSnap.data());
+        if (url) return { url, collection: col, path: `${col}/${docSnap.id}`, via: `field:${f}` };
+      }
+    }
+
+    // 3) name-based fallback if provided
+    if (studentName) {
+      const nameFields = ['name', 'Name', 'fullName', 'displayName'];
+      for (const nf of nameFields) {
+        const qs = await db.collection(col).where(nf, '==', studentName).limit(1).get();
+        if (!qs.empty) {
+          const docSnap = qs.docs[0];
+          const url = extractPhotoUrl(docSnap.data());
+          if (url) return { url, collection: col, path: `${col}/${docSnap.id}`, via: `name:${nf}` };
+        }
+      }
+    }
+  }
+
+  throw new functions.https.HttpsError('not-found', 'Reference photo URL not found for this user in any supported collection');
+});
+
 export const createClassSession = functions.https.onCall(async (data, context) => {
   if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in');
-  const { classId, durationMinutes = 10 } = data as { classId: string; durationMinutes?: number };
+  const { classId, durationMinutes = 10, teacherLat, teacherLng, teacherRadiusMeters = 25 } = data as { classId: string; durationMinutes?: number; teacherLat?: number; teacherLng?: number; teacherRadiusMeters?: number };
 
   // Verify teacher owns class OR user is admin
   const role = await getUserRole(context.auth.uid);
@@ -41,6 +104,10 @@ export const createClassSession = functions.https.onCall(async (data, context) =
     active: true,
     qrTokenHash: signature,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    // Optional teacher location for precise proximity checks
+    teacherLat: typeof teacherLat === 'number' ? teacherLat : admin.firestore.FieldValue.delete(),
+    teacherLng: typeof teacherLng === 'number' ? teacherLng : admin.firestore.FieldValue.delete(),
+    teacherRadiusMeters: typeof teacherLat === 'number' && typeof teacherLng === 'number' ? teacherRadiusMeters : admin.firestore.FieldValue.delete(),
   });
 
   return { token: { ...payload, signature } };
@@ -72,18 +139,30 @@ export const verifyAttendance = functions.https.onCall(async (data, context) => 
   const sessionSnap = await db.collection('classes').doc(classId).collection('sessions').doc(sessionId).get();
   if (!sessionSnap.exists || !sessionSnap.get('active')) throw new functions.https.HttpsError('failed-precondition', 'Session inactive');
 
-  const classSnap = await db.collection('classes').doc(classId).get();
-  if (!classSnap.exists) throw new functions.https.HttpsError('not-found', 'Class not found');
-  const { campusLat, campusLng, radiusMeters = 50 } = classSnap.data() as any;
+  const sess = sessionSnap.data() as any;
+
+  // Prefer teacher's live location if present; fallback to class campus
+  let targetLat: number | null = typeof sess?.teacherLat === 'number' ? sess.teacherLat : null;
+  let targetLng: number | null = typeof sess?.teacherLng === 'number' ? sess.teacherLng : null;
+  let radiusMeters: number = typeof sess?.teacherRadiusMeters === 'number' ? sess.teacherRadiusMeters : 50;
+
+  if (targetLat === null || targetLng === null) {
+    const classSnap = await db.collection('classes').doc(classId).get();
+    if (!classSnap.exists) throw new functions.https.HttpsError('not-found', 'Class not found');
+    const { campusLat, campusLng, radiusMeters: classRadius = 50 } = classSnap.data() as any;
+    targetLat = campusLat;
+    targetLng = campusLng;
+    radiusMeters = classRadius;
+  }
 
   const toRad = (d: number) => (d * Math.PI) / 180;
   const R = 6371e3;
-  const dLat = toRad(location.lat - campusLat);
-  const dLon = toRad(location.lng - campusLng);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(campusLat)) * Math.cos(toRad(location.lat)) * Math.sin(dLon / 2) ** 2;
+  const dLat = toRad(location.lat - targetLat);
+  const dLon = toRad(location.lng - targetLng);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(targetLat)) * Math.cos(toRad(location.lat)) * Math.sin(dLon / 2) ** 2;
   const dist = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   if (dist > radiusMeters + Math.max(0, location.accuracy)) {
-    throw new functions.https.HttpsError('permission-denied', 'Outside geofence');
+    throw new functions.https.HttpsError('permission-denied', `Outside geofence (dist≈${Math.round(dist)}m)`);
   }
 
   const profSnap = await db.collection('profiles').doc(uid).get();

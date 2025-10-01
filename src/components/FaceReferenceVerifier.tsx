@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { auth, db } from '@/integrations/firebase/client';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, addDoc, collection, serverTimestamp, getDoc } from 'firebase/firestore';
 import { supabase } from '@/integrations/supabase/client';
 import { captureFaceEmbedding, captureImageUrlEmbedding, cosineSimilarity } from '@/lib/face/faceClient';
 
@@ -27,7 +27,33 @@ export function FaceReferenceVerifier({ studentId, studentName, supabaseBucket =
     };
   }, []);
 
+  // Load existing photo URL from Firestore on mount
+  useEffect(() => {
+    const loadStudentData = async () => {
+      if (!studentId) return;
+      try {
+        setMessage('Checking for existing reference photo...');
+        const studentDoc = await getDoc(doc(db, 'students', studentId));
+        if (studentDoc.exists()) {
+          const data = studentDoc.data();
+          if (data.photoUrl) {
+            setPhotoUrl(data.photoUrl);
+            setMessage('Existing reference photo found. Ready to verify.');
+          } else {
+            setMessage('No reference photo found. Please upload one.');
+          }
+        }
+      } catch (e: any) {
+        setMessage(`Error loading student data: ${e.message}`);
+      }
+    };
+    loadStudentData();
+  }, [studentId]);
+
   const startCamera = async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Camera not available. This feature requires a secure connection (HTTPS).');
+    }
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
     if (!videoRef.current) throw new Error('Camera not ready');
     videoRef.current.srcObject = stream;
@@ -51,8 +77,15 @@ export function FaceReferenceVerifier({ studentId, studentName, supabaseBucket =
       });
       if (uploadError) throw uploadError;
 
-      const { data: publicUrlData } = supabase.storage.from(supabaseBucket).getPublicUrl(filePath);
-      const url = publicUrlData.publicUrl;
+      // The bucket is private, so we must generate a signed URL, not a public one.
+      // This URL will be valid for a long time (e.g., 10 years).
+      const { data: signedUrlData, error: signedUrlError } = await supabase.storage
+        .from(supabaseBucket)
+        .createSignedUrl(filePath, 60 * 60 * 24 * 365 * 10); // 10 years in seconds
+
+      if (signedUrlError) throw signedUrlError;
+
+      const url = signedUrlData.signedUrl;
       setPhotoUrl(url);
 
       await setDoc(doc(db, 'students', studentId), {
@@ -73,8 +106,11 @@ export function FaceReferenceVerifier({ studentId, studentName, supabaseBucket =
     setMessage('Starting camera...');
     try {
       const user = auth.currentUser;
-      if (!user) throw new Error('Not signed in');
       if (!photoUrl) throw new Error('No reference photo URL saved yet');
+
+      // The other components use an auth token to fetch the image.
+      // We should do the same here for consistency, in case the URL isn't a long-lived signed URL.
+      const authToken = user ? await user.getIdToken() : undefined;
 
       await startCamera();
       setMessage('Capturing live face...');
@@ -83,7 +119,10 @@ export function FaceReferenceVerifier({ studentId, studentName, supabaseBucket =
       if (!liveEmb) throw new Error('No face detected from camera');
 
       setMessage('Generating embedding from reference photo...');
-      const refEmb = await captureImageUrlEmbedding(photoUrl);
+      // Since we are fetching a signed URL, we don't need an extra auth token here.
+      // The token is already in the URL's query parameters.
+      const refEmb = await captureImageUrlEmbedding(photoUrl, authToken); 
+
       if (!refEmb) throw new Error('No face detected in reference photo');
 
       const sim = cosineSimilarity(liveEmb, refEmb);
@@ -91,10 +130,13 @@ export function FaceReferenceVerifier({ studentId, studentName, supabaseBucket =
 
       if (sim >= 0.8) {
         setMessage(`Match success. Similarity: ${sim.toFixed(3)}. Marking attendance...`);
-        await setDoc(doc(db, 'attendance'), {
-          student_id: studentId,
-          timestamp: Date.now(),
-          method: 'Face+SupabaseRef',
+        // Use addDoc and a consistent data structure for the attendance record
+        await addDoc(collection(db, 'attendance'), {
+          studentId: studentId,
+          studentName: studentName,
+          status: 'verified',
+          timestamp: serverTimestamp(),
+          method: 'face-reference-verifier',
           similarity: sim,
         });
         setMessage('Attendance marked!');
@@ -150,5 +192,3 @@ export function FaceReferenceVerifier({ studentId, studentName, supabaseBucket =
     </Card>
   );
 }
-
-

@@ -53,22 +53,16 @@ const FaceVerificationGate = ({ onVerified }: FaceVerificationGateProps) => {
       if (!emb) throw new Error('No face detected. Adjust lighting and center your face.');
 
       setStatus('Matching face...');
-      const profSnap = await getDoc(doc(db, 'profiles', user.uid));
-      let enrolled = profSnap.data()?.faceEmbedding as number[] | undefined;
+      // Always use the student's reference photo for consistency
+      // Try multiple collections/fields to match your setup (e.g., 'studetn photos')
+      const { getStudentPhotoUrl } = await import('@/lib/face/photoUrl');
+      const nameCandidate = user.displayName || (user.email ? user.email.split('@')[0] : undefined);
+      const photoUrl = await getStudentPhotoUrl(user.uid, { studentName: nameCandidate, email: user.email || undefined });
+      if (!photoUrl) throw new Error('Reference photo URL not found for student.');
 
-      // Fallback: if no enrolled embedding, try student's reference photo URL
-      if (!enrolled) {
-        const studentSnap = await getDoc(doc(db, 'students', user.uid));
-        const photoUrl = studentSnap.exists() ? (studentSnap.data() as any)?.photoUrl as string | undefined : undefined;
-        if (photoUrl) {
-          setStatus('No enrolled face. Using reference photo...');
-          const refEmb = await captureImageUrlEmbedding(photoUrl);
-          if (refEmb) {
-            enrolled = refEmb;
-          }
-        }
-      }
-      if (!enrolled) throw new Error('No enrolled face found. Ask admin to enroll or add a reference photo.');
+      const authToken = await user.getIdToken();
+      const enrolled = await captureImageUrlEmbedding(photoUrl, authToken);
+      if (!enrolled) throw new Error('Could not process reference photo. Ensure it contains a clear face.');
       const sim = cosineSimilarity(emb, enrolled);
       if (!Number.isFinite(sim) || sim < 0.8) throw new Error('Face mismatch.');
       
@@ -104,21 +98,33 @@ const GpsGate = ({ selectedClassId, onVerified }: GpsGateProps) => {
 
   const handleVerify = async () => {
     setBusy(true);
-    setStatus('Starting GPS verification...');
+    setStatus('Requesting location...');
     try {
-      // Step 2: GPS Validation
-      if (!selectedClassId) throw new Error('Select a class to validate GPS.');
-
-      setStatus('Getting location...');
+      // Always request the user's location first
       const loc = await getCurrentLocation();
-      const classSnap = await getDoc(doc(db, 'classes', selectedClassId));
-      if (!classSnap.exists()) throw new Error('Class not found');
-      const { campusLat, campusLng, radiusMeters = 50 } = classSnap.data() as any;
-      const dist = haversineMeters(loc.lat, loc.lng, campusLat, campusLng);
-      if (dist > radiusMeters + Math.max(0, loc.accuracy)) throw new Error(`Outside geofence (${Math.round(dist)}m)`);
 
-      setStatus('GPS verified.');
-      onVerified({ loc, distance: dist });
+      // If a class is selected, perform a local pre-check against its geofence
+      if (selectedClassId) {
+        setStatus('Checking geofence for selected class...');
+        const classSnap = await getDoc(doc(db, 'classes', selectedClassId));
+        if (classSnap.exists()) {
+          const { campusLat, campusLng } = classSnap.data() as any;
+          // Use 25m as requested for proximity
+          const radiusMeters = 25;
+          const dist = haversineMeters(loc.lat, loc.lng, campusLat, campusLng);
+          if (dist > radiusMeters + Math.max(0, loc.accuracy)) {
+            setStatus(`Outside class geofence (~${Math.round(dist)}m). You can still continue; final check happens after scanning the QR.`);
+          } else {
+            setStatus('GPS looks good for the selected class.');
+          }
+          onVerified({ loc, distance: dist });
+          return;
+        }
+      }
+
+      // If no class selected or class not found, still proceed with captured location
+      setStatus('Location captured. We will validate distance to the teacher after you scan the QR.');
+      onVerified({ loc, distance: 0 });
     } catch (e: any) {
       setStatus(e.message || 'Verification failed');
     } finally {

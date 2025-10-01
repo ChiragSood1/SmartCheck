@@ -3,8 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { auth, db } from '@/integrations/firebase/client';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { captureFaceEmbedding, captureImageUrlEmbedding, cosineSimilarity } from '@/lib/face/faceClient';
+import { doc, getDoc, setDoc, serverTimestamp, collection, addDoc } from 'firebase/firestore';
+import { captureFaceEmbedding, captureImageUrlEmbedding, cosineSimilarity, loadFaceModels } from '@/lib/face/faceClient';
 
 interface Student {
   id: string;
@@ -16,7 +16,7 @@ interface AttendanceRecord {
   studentId: string;
   studentName: string;
   status: 'verified' | 'failed';
-  timestamp: any;
+  timestamp?: any; // Make timestamp optional as it's added later
   similarity: number;
   method: string;
 }
@@ -48,6 +48,7 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
     similarity: number;
     timestamp: Date;
   } | null>(null);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
 
   // Cleanup camera stream on unmount
   useEffect(() => {
@@ -57,6 +58,21 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
     };
   }, []);
 
+  // Load face-api.js models on mount
+  useEffect(() => {
+    const loadModels = async () => {
+      try {
+        setMessage('Loading recognition models...');
+        await loadFaceModels();
+        setModelsLoaded(true);
+        setMessage('Models loaded. Ready for verification.');
+      } catch (error) {
+        setMessage('❌ Failed to load face recognition models.');
+      }
+    };
+    loadModels();
+  }, []);
+
   /**
    * Fetches student data from Firestore
    * This includes the Supabase photo URL stored in the student document
@@ -64,21 +80,29 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
   const fetchStudentData = async (): Promise<Student | null> => {
     try {
       setMessage('Fetching student data...');
-      const studentDoc = await getDoc(doc(db, 'students', studentId));
-      
-      if (!studentDoc.exists()) {
-        throw new Error('Student not found in database');
-      }
 
-      const studentData = studentDoc.data();
-      if (!studentData.photoUrl) {
+      // Resolve photo URL from multiple possible collections/fields
+      const { getStudentPhotoUrl } = await import('@/lib/face/photoUrl');
+      const current = auth.currentUser;
+      const nameCandidate = current?.displayName || (current?.email ? current.email.split('@')[0] : undefined);
+      const photoUrl = await getStudentPhotoUrl(studentId, { studentName: nameCandidate, email: current?.email || undefined });
+      if (!photoUrl) {
         throw new Error('No reference photo found for this student');
       }
 
+      // Best-effort fetch of name from the canonical 'students' collection
+      let name = 'Unknown';
+      try {
+        const studentDoc = await getDoc(doc(db, 'students', studentId));
+        if (studentDoc.exists()) {
+          name = (studentDoc.data() as any).name || name;
+        }
+      } catch {}
+
       return {
         id: studentId,
-        name: studentData.name || 'Unknown',
-        photoUrl: studentData.photoUrl
+        name,
+        photoUrl,
       };
     } catch (error: any) {
       setMessage(`Error fetching student data: ${error.message}`);
@@ -123,8 +147,8 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
    */
   const updateAttendance = async (record: AttendanceRecord): Promise<void> => {
     try {
-      const attendanceRef = doc(db, 'attendance');
-      await setDoc(attendanceRef, {
+      // Use addDoc to create a new document with a unique ID in the 'attendance' collection
+      await addDoc(collection(db, 'attendance'), {
         ...record,
         timestamp: serverTimestamp(),
         createdAt: new Date().toISOString()
@@ -146,12 +170,10 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
     setMessage('Starting verification process...');
 
     try {
-      // Step 1: Fetch student data (including photo URL)
-      const studentData = await fetchStudentData();
-      if (!studentData) return;
-      
-      setStudent(studentData);
-      setMessage('Student data loaded. Starting camera...');
+      // Step 1: Use already loaded student data
+      if (!student) {
+        throw new Error("Student data not loaded yet. Please wait.");
+      }
 
       // Step 2: Start camera
       await startCamera();
@@ -173,7 +195,11 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
       setMessage('Processing reference photo...');
       let referenceEmbedding;
       try {
-        referenceEmbedding = await captureImageUrlEmbedding(studentData.photoUrl);
+        // Get the current user's token to authorize the image fetch from Supabase
+        const user = auth.currentUser;
+        const authToken = user ? await user.getIdToken() : undefined;
+
+        referenceEmbedding = await captureImageUrlEmbedding(student.photoUrl, authToken);
       } catch (error: any) {
         throw new Error(`Failed to process reference photo: ${error.message}`);
       }
@@ -201,8 +227,8 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
 
       // Step 6: Update attendance collection
       const attendanceRecord: AttendanceRecord = {
-        studentId: studentData.id,
-        studentName: studentData.name,
+        studentId: student.id,
+        studentName: student.name,
         status: isVerified ? 'verified' : 'failed',
         similarity,
         method: 'face-verification'
@@ -237,11 +263,13 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
       const studentData = await fetchStudentData();
       if (studentData) {
         setStudent(studentData);
+        // Clear initial loading message if models are already loaded
+        if (modelsLoaded) setMessage('Ready for verification.');
       }
       setLoading(false);
     };
 
-    loadStudent();
+    if (studentId) loadStudent();
   }, [studentId]);
 
   return (
@@ -301,7 +329,7 @@ export function FaceVerifier({ studentId, onVerificationComplete }: FaceVerifier
         <div className="space-y-4">
           <Button
             onClick={handleVerification}
-            disabled={loading || verifying || !student?.photoUrl}
+            disabled={loading || verifying || !student?.photoUrl || !modelsLoaded}
             className="w-full"
             size="lg"
           >

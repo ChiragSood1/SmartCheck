@@ -64,9 +64,29 @@ export function cosineSimilarity(a: number[], b: number[]) {
   return dot / (normA * normB);
 }
 
-export async function captureImageUrlEmbedding(imageUrl: string): Promise<number[] | null> {
+/**
+ * Generates a face embedding from an image URL.
+ * Handles private URLs (like from Supabase Storage) by accepting an optional authorization token.
+ * @param imageUrl The URL of the image to process.
+ * @param authToken Optional. The Bearer token for authorization if the URL is protected.
+ */
+export async function captureImageUrlEmbedding(imageUrl: string, authToken?: string): Promise<number[] | null> {
   await loadFaceModels();
-  const img = await faceapi.fetchImage(imageUrl);
+
+  const fetchOptions: RequestInit = {};
+  if (authToken) {
+    fetchOptions.headers = { 'Authorization': `Bearer ${authToken}` };
+  }
+
+  // Manually fetch the image to handle potential CORS issues with credentials.
+  // faceapi.fetchImage can be less reliable with authenticated cross-origin requests.
+  const response = await fetch(imageUrl, fetchOptions);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch image. Status: ${response.status} ${response.statusText}`);
+  }
+  const blob = await response.blob();
+  const img = await faceapi.bufferToImage(blob);
+
   const detection = await faceapi
     .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions())
     .withFaceLandmarks()

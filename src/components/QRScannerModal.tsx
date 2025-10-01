@@ -1,5 +1,10 @@
 import { useState, useEffect, useRef } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Camera, X, AlertCircle } from "lucide-react";
 import QrScanner from "qr-scanner";
@@ -13,12 +18,12 @@ interface QRScannerModalProps {
   disabledReason?: string;
 }
 
-export const QRScannerModal = ({ 
-  isOpen, 
-  onClose, 
-  onScan, 
-  disabled = false, 
-  disabledReason 
+export const QRScannerModal = ({
+  isOpen,
+  onClose,
+  onScan,
+  disabled = false,
+  disabledReason,
 }: QRScannerModalProps) => {
   const [hasCamera, setHasCamera] = useState(true);
   const [scanning, setScanning] = useState(false);
@@ -38,7 +43,7 @@ export const QRScannerModal = ({
       const hasCamera = await QrScanner.hasCamera();
       if (!hasCamera) {
         setHasCamera(false);
-        setCameraError('No camera found on this device');
+        setCameraError("No camera found on this device");
         setScanning(false);
         return;
       }
@@ -60,28 +65,29 @@ export const QRScannerModal = ({
         {
           highlightScanRegion: true,
           highlightCodeOutline: true,
-          preferredCamera: 'environment', // Back camera
+          preferredCamera: "environment", // Back camera
         }
       );
 
       await scannerRef.current.start();
       setScanning(true);
     } catch (error) {
-      console.error('Scanner error:', error);
-      let errorMessage = 'Failed to access camera';
-      
+      console.error("Scanner error:", error);
+      let errorMessage = "Failed to access camera";
+
       if (error instanceof Error) {
-        if (error.name === 'NotAllowedError') {
-          errorMessage = 'Camera permission denied. Please allow camera access and try again.';
-        } else if (error.name === 'NotFoundError') {
-          errorMessage = 'No camera found on this device';
+        if (error.name === "NotAllowedError") {
+          errorMessage =
+            "Camera permission denied. Please allow camera access and try again.";
+        } else if (error.name === "NotFoundError") {
+          errorMessage = "No camera found on this device";
           setHasCamera(false);
         }
       }
-      
+
       setCameraError(errorMessage);
       setScanning(false);
-      
+
       toast({
         title: "Camera Error",
         description: errorMessage,
@@ -141,7 +147,9 @@ export const QRScannerModal = ({
                   <AlertCircle className="w-12 h-12 mx-auto text-destructive" />
                   <div>
                     <p className="font-medium text-destructive">Camera Error</p>
-                    <p className="text-sm text-muted-foreground mt-1">{cameraError}</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      {cameraError}
+                    </p>
                   </div>
                   <Button onClick={startScanner} variant="outline" size="sm">
                     Try Again
@@ -164,7 +172,7 @@ export const QRScannerModal = ({
                       </div>
                     )}
                   </div>
-                  
+
                   <div className="text-center">
                     <p className="text-sm text-muted-foreground">
                       Point your camera at the QR code to mark attendance
@@ -181,11 +189,7 @@ export const QRScannerModal = ({
           )}
 
           <div className="flex justify-center">
-            <Button 
-              onClick={handleClose} 
-              variant="outline" 
-              className="w-full"
-            >
+            <Button onClick={handleClose} variant="outline" className="w-full">
               <X className="w-4 h-4 mr-2" />
               Close Scanner
             </Button>
